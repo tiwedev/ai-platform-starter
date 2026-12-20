@@ -19,3 +19,11 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run test:e2e
+      - run: npm run eval
+      - name: Upload evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evaluation-report
+          path: evals/report.md
+          if-no-files-found: warn

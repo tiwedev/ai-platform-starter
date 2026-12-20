@@ -1,7 +1,7 @@
 # AI Platform Starter
 
 A compact, production-oriented starting point for an internal AI platform. The
-gateway and planned knowledge service help teams use AI through a shared
+gateway and knowledge service help teams use AI through a shared
 interface while keeping access controls and evaluation visible.
 
 ## Status
@@ -9,7 +9,8 @@ interface while keeping access controls and evaluation visible.
 The gateway provides chat and embedding APIs, team keys, provider fallback,
 per-team rate limits, usage accounting, and Swagger. The knowledge service
 supports Markdown ingestion, permission-filtered search, answers with sources,
-and an MCP search tool. Evaluations are not yet implemented.
+and an MCP search tool. Deterministic evaluations check retrieval and document
+permissions in CI.
 
 ## Requirements
 
@@ -263,6 +264,40 @@ both absolute paths, and restart Claude Desktop:
 This example reads the key from the macOS keychain instead of storing it in
 the Claude configuration file. A keychain access prompt may appear.
 
+## Retrieval evaluations
+
+Run `npm run eval` with Docker running. It creates a disposable pgvector
+Testcontainers database, ingests `docs-sample/` through the real ingestion
+script and gateway, and runs the real `KnowledgeService.search` SQL query for
+the cases in `evals/dataset.json`. It does not use or modify the Compose
+database, call a real model provider, or require API keys.
+
+An in-process mock Ollama embeddings endpoint returns deterministic
+word-hashing vectors. Ingestion and queries use the same local mock through
+the normal gateway provider. This makes CI repeatable and avoids a model
+download, but measures **lexical overlap, not semantic model quality**.
+The cases and thresholds are regression checks for this fixture, not evidence
+of real-world retrieval quality. Evaluate a real embedding model and
+representative data separately before deployment.
+
+`evals/config.json` sets `topK` and the minimum macro-averaged Recall@k and
+MRR@k. The k limit applies to **chunks**. Per case, recall is the number of
+distinct expected document paths in those chunks divided by the number of
+expected document paths; reciprocal rank is the inverse chunk rank of the
+first expected document, or zero if none is found. Permission-only cases with
+no expected documents are excluded from both averages.
+
+Every returned chunk is checked against the source document's allowed groups,
+including documents not explicitly listed in `forbiddenDocs`. Any forbidden
+chunk fails the run, as does a metric below its threshold. Empty groups permit
+no documents. The eval does not authenticate these demo group values; it
+checks the retrieval filter, not an identity provider.
+
+The command prints and writes `evals/report.md` and exits nonzero on failures.
+CI uploads that report as the `evaluation-report` artifact, including when a
+threshold or permission check fails. The local report is generated and ignored
+by Git.
+
 ## Development
 
 ```sh
@@ -270,6 +305,7 @@ npm run lint
 npm run build
 npm test
 npm run test:e2e
+npm run eval
 ```
 
 The integration test requires a running Docker daemon and starts an isolated
@@ -307,9 +343,11 @@ npm run migration:revert
   The caller-provided group header is deliberately not trusted identity.
 - **MCP:** A separate stdio process calls the existing Knowledge endpoint,
   retaining the same team authentication, rate limiting, and SQL filtering.
+- **Evals:** A deterministic lexical mock and isolated database exercise the
+  real ingestion and retrieval paths without network model calls.
 
 ## Next steps
 
-Implement deterministic evaluations in the next phase. Before production, add
-team-key rotation and revocation, stronger identity and authorization, shared
-rate-limit storage, request body limits, and observability.
+Before production, add team-key rotation and revocation, stronger identity and
+authorization, shared rate-limit storage, request body limits, observability,
+and evaluations against representative data and a real embedding model.

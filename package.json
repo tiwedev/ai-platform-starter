@@ -15,6 +15,7 @@
     "team:create": "npm run build --silent && node dist/gateway/create-team.js",
     "ingest": "npm run build --silent && node dist/knowledge/ingest.js",
     "mcp": "node dist/mcp/main.js",
+    "eval": "npm run build --silent && node dist/evals/run.js",
     "migration:run": "typeorm-ts-node-esm migration:run -d src/database/data-source.ts",
     "migration:revert": "typeorm-ts-node-esm migration:revert -d src/database/data-source.ts",
     "lint": "eslint . && prettier --check .",

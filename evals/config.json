@@ -1,0 +1,5 @@
+{
+  "topK": 5,
+  "minRecall": 0.8,
+  "minMrr": 0.7
+}

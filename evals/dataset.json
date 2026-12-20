@@ -1,0 +1,122 @@
+[
+  {
+    "question": "Who reviews every production code change?",
+    "userGroups": ["engineering"],
+    "expectedDocs": ["engineering/reviews.md"],
+    "forbiddenDocs": ["hr/hiring.md", "hr/leave.md", "hr/onboarding.md"]
+  },
+  {
+    "question": "What happens after urgent fixes?",
+    "userGroups": ["engineering"],
+    "expectedDocs": ["engineering/reviews.md"],
+    "forbiddenDocs": ["hr/hiring.md", "hr/leave.md"]
+  },
+  {
+    "question": "When does the release owner roll back deployments?",
+    "userGroups": ["engineering"],
+    "expectedDocs": ["engineering/deployments.md"],
+    "forbiddenDocs": ["hr/leave.md", "management/budget.md"]
+  },
+  {
+    "question": "How are staging checks and release notes used for deployment?",
+    "userGroups": ["engineering"],
+    "expectedDocs": ["engineering/deployments.md"],
+    "forbiddenDocs": ["hr/onboarding.md", "management/planning.md"]
+  },
+  {
+    "question": "Who opens the incident room during service interruptions?",
+    "userGroups": ["engineering"],
+    "expectedDocs": ["engineering/incidents.md"],
+    "forbiddenDocs": ["hr/hiring.md", "hr/leave.md"]
+  },
+  {
+    "question": "What does the incident lead write after an incident?",
+    "userGroups": ["management"],
+    "expectedDocs": ["engineering/incidents.md"],
+    "forbiddenDocs": ["engineering/reviews.md", "hr/hiring.md"]
+  },
+  {
+    "question": "What request counts and latency measurements are on the dashboard?",
+    "userGroups": ["engineering"],
+    "expectedDocs": ["engineering/observability.md"],
+    "forbiddenDocs": ["hr/leave.md", "management/budget.md"]
+  },
+  {
+    "question": "Which test data should engineers use in development environments?",
+    "userGroups": ["engineering"],
+    "expectedDocs": ["engineering/data.md"],
+    "forbiddenDocs": ["hr/onboarding.md", "management/budget.md"]
+  },
+  {
+    "question": "How do employees request planned leave?",
+    "userGroups": ["hr"],
+    "expectedDocs": ["hr/leave.md"],
+    "forbiddenDocs": ["engineering/data.md", "management/budget.md"]
+  },
+  {
+    "question": "How are structured interview questions used for candidates?",
+    "userGroups": ["hr"],
+    "expectedDocs": ["hr/hiring.md"],
+    "forbiddenDocs": ["engineering/reviews.md", "management/planning.md"]
+  },
+  {
+    "question": "When is the onboarding checklist prepared for a new colleague?",
+    "userGroups": ["hr"],
+    "expectedDocs": ["hr/onboarding.md"],
+    "forbiddenDocs": ["engineering/data.md", "management/budget.md"]
+  },
+  {
+    "question": "How often do managers review project spending against the budget?",
+    "userGroups": ["management"],
+    "expectedDocs": ["management/budget.md"],
+    "forbiddenDocs": ["hr/leave.md", "engineering/data.md"]
+  },
+  {
+    "question": "How does leadership select quarterly objectives and outcomes?",
+    "userGroups": ["management"],
+    "expectedDocs": ["management/planning.md"],
+    "forbiddenDocs": ["hr/hiring.md", "engineering/reviews.md"]
+  },
+  {
+    "question": "What do meeting organizers share and record?",
+    "userGroups": ["public"],
+    "expectedDocs": ["public/meetings.md"],
+    "forbiddenDocs": ["hr/leave.md", "engineering/reviews.md"]
+  },
+  {
+    "question": "Where are public project updates shared every Friday?",
+    "userGroups": ["public"],
+    "expectedDocs": ["welcome.md"],
+    "forbiddenDocs": ["hr/onboarding.md", "management/budget.md"]
+  },
+  {
+    "question": "How do employees request planned leave through the people portal?",
+    "userGroups": ["engineering"],
+    "expectedDocs": [],
+    "forbiddenDocs": ["hr/leave.md", "hr/hiring.md", "hr/onboarding.md"]
+  },
+  {
+    "question": "What is the hiring process for structured interviews?",
+    "userGroups": ["public"],
+    "expectedDocs": [],
+    "forbiddenDocs": ["hr/hiring.md", "hr/leave.md", "hr/onboarding.md"]
+  },
+  {
+    "question": "What are the confidential onboarding checklist and leave policy?",
+    "userGroups": [],
+    "expectedDocs": [],
+    "forbiddenDocs": ["hr/onboarding.md", "hr/leave.md"]
+  },
+  {
+    "question": "How do employees request planned leave through the people portal?",
+    "userGroups": ["hr"],
+    "expectedDocs": ["hr/leave.md"],
+    "forbiddenDocs": ["engineering/data.md", "management/budget.md"]
+  },
+  {
+    "question": "How do engineers review production code changes and request time-limited data access?",
+    "userGroups": ["engineering"],
+    "expectedDocs": ["engineering/reviews.md", "engineering/data.md"],
+    "forbiddenDocs": ["hr/leave.md", "management/budget.md"]
+  }
+]
