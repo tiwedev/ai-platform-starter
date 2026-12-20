@@ -31,6 +31,6 @@ import { TeamThrottlerGuard } from "./team-throttler.guard.js";
     OllamaProvider,
     FakeProvider,
   ],
-  exports: [GatewayService],
+  exports: [GatewayService, ApiKeyGuard, TeamThrottlerGuard, ThrottlerModule],
 })
 export class GatewayModule {}

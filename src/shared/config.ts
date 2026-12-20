@@ -14,6 +14,10 @@ export interface AppConfig {
   PROVIDER_TIMEOUT_MS: number;
   RATE_LIMIT: number;
   RATE_LIMIT_TTL_MS: number;
+  KNOWLEDGE_EMBEDDING_MODEL: string;
+  KNOWLEDGE_CHAT_MODEL: string;
+  KNOWLEDGE_CHUNK_SIZE: number;
+  KNOWLEDGE_CHUNK_OVERLAP: number;
 }
 
 export type ProviderName = "openai" | "ollama" | "fake";
@@ -161,6 +165,36 @@ export function validateConfig(env: Record<string, unknown>): AppConfig {
   if (providers.includes("openai") && !apiKey.trim()) {
     throw new Error("OPENAI_API_KEY is required when openai is enabled");
   }
+  const chunkSize = positiveInteger(env, "KNOWLEDGE_CHUNK_SIZE", 800);
+  const rawOverlap = env.KNOWLEDGE_CHUNK_OVERLAP ?? "100";
+  if (
+    typeof rawOverlap !== "string" ||
+    !/^\d+$/.test(rawOverlap) ||
+    !Number.isSafeInteger(Number(rawOverlap)) ||
+    Number(rawOverlap) >= chunkSize
+  ) {
+    throw new Error(
+      "KNOWLEDGE_CHUNK_OVERLAP must be a non-negative integer smaller than KNOWLEDGE_CHUNK_SIZE",
+    );
+  }
+  if (chunkSize > 100000)
+    throw new Error("KNOWLEDGE_CHUNK_SIZE must be at most 100000");
+  const embeddingModel = env.KNOWLEDGE_EMBEDDING_MODEL ?? "nomic-embed-text";
+  const chatModel = env.KNOWLEDGE_CHAT_MODEL ?? "llama3.2";
+  for (const [name, value] of [
+    ["KNOWLEDGE_EMBEDDING_MODEL", embeddingModel],
+    ["KNOWLEDGE_CHAT_MODEL", chatModel],
+  ]) {
+    if (
+      typeof value !== "string" ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/.test(value)
+    ) {
+      throw new Error(`${name} must be a valid model name`);
+    }
+  }
+  if (typeof embeddingModel !== "string" || typeof chatModel !== "string") {
+    throw new Error("Knowledge model names must be strings");
+  }
   return {
     NODE_ENV: nodeEnv,
     PORT: port(env, "PORT", 3000),
@@ -177,5 +211,9 @@ export function validateConfig(env: Record<string, unknown>): AppConfig {
     PROVIDER_TIMEOUT_MS: positiveInteger(env, "PROVIDER_TIMEOUT_MS", 30000),
     RATE_LIMIT: positiveInteger(env, "RATE_LIMIT", 60),
     RATE_LIMIT_TTL_MS: positiveInteger(env, "RATE_LIMIT_TTL_MS", 60000),
+    KNOWLEDGE_EMBEDDING_MODEL: embeddingModel,
+    KNOWLEDGE_CHAT_MODEL: chatModel,
+    KNOWLEDGE_CHUNK_SIZE: chunkSize,
+    KNOWLEDGE_CHUNK_OVERLAP: Number(rawOverlap),
   };
 }
