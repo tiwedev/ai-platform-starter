@@ -36,4 +36,25 @@ describe("validateConfig", () => {
       "NODE_ENV",
     );
   });
+
+  it("rejects invalid provider orders and missing OpenAI credentials", () => {
+    expect(() =>
+      validateConfig({ ...env, PROVIDER_ORDER: "fake,fake" }),
+    ).toThrow("PROVIDER_ORDER");
+    expect(() => validateConfig({ ...env, PROVIDER_ORDER: "openai" })).toThrow(
+      "OPENAI_API_KEY",
+    );
+  });
+
+  it("rejects invalid prices rather than charging zero", () => {
+    expect(() =>
+      validateConfig({
+        ...env,
+        PROVIDER_PRICES: '{"fake":{"model":{"input":-1,"output":0}}}',
+      }),
+    ).toThrow("PROVIDER_PRICES");
+    expect(() =>
+      validateConfig({ ...env, PROVIDER_PRICES: "not-json" }),
+    ).toThrow("PROVIDER_PRICES");
+  });
 });

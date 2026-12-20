@@ -1,6 +1,9 @@
 services:
   app:
     build: .
+    env_file:
+      - path: .env
+        required: false
     environment:
       NODE_ENV: production
       PORT: 3000
@@ -9,6 +12,15 @@ services:
       DB_USER: ${DB_USER:-ai_platform}
       DB_PASSWORD: ${DB_PASSWORD:-local-development-only}
       DB_NAME: ${DB_NAME:-ai_platform}
+      PROVIDER_ORDER: ${PROVIDER_ORDER:-ollama}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OLLAMA_BASE_URL: ${OLLAMA_CONTAINER_BASE_URL:-http://host.docker.internal:11434}
+      PROVIDER_TIMEOUT_MS: ${PROVIDER_TIMEOUT_MS:-30000}
+      RATE_LIMIT: ${RATE_LIMIT:-60}
+      RATE_LIMIT_TTL_MS: ${RATE_LIMIT_TTL_MS:-60000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
     depends_on:
