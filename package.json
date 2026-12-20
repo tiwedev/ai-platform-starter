@@ -14,6 +14,7 @@
     "start:dev": "npm run build && node dist/main.js",
     "team:create": "npm run build --silent && node dist/gateway/create-team.js",
     "ingest": "npm run build --silent && node dist/knowledge/ingest.js",
+    "mcp": "node dist/mcp/main.js",
     "migration:run": "typeorm-ts-node-esm migration:run -d src/database/data-source.ts",
     "migration:revert": "typeorm-ts-node-esm migration:revert -d src/database/data-source.ts",
     "lint": "eslint . && prettier --check .",
@@ -22,6 +23,7 @@
     "test:e2e": "npm run build && node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config jest-e2e.config.cjs --runInBand"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@nestjs/common": "^12.7.3",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.7.3",
@@ -36,7 +38,8 @@
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
-    "typeorm": "^1.1.4"
+    "typeorm": "^1.1.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

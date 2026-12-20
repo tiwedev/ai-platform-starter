@@ -25,6 +25,7 @@ import {
 import { ApiKeyGuard } from "../gateway/auth.guard.js";
 import type { TeamRequest } from "../gateway/auth.guard.js";
 import { TeamThrottlerGuard } from "../gateway/team-throttler.guard.js";
+import { parseUserGroups } from "../shared/user-groups.js";
 import { KnowledgeService } from "./knowledge.service.js";
 
 class SearchDto {
@@ -43,18 +44,13 @@ class SearchDto {
 }
 
 function userGroups(request: TeamRequest): string[] {
-  const header = request.header("x-user-groups");
-  if (!header) return [];
-  const groups = header.split(",").map((group) => group.trim());
-  if (
-    groups.length > 100 ||
-    groups.some((group) => !/^[a-z][a-z0-9_-]{0,63}$/.test(group))
-  ) {
+  const groups = parseUserGroups(request.header("x-user-groups"));
+  if (!groups) {
     throw new BadRequestException(
       "x-user-groups must be a comma-separated list of valid group names",
     );
   }
-  return [...new Set(groups)];
+  return groups;
 }
 
 @ApiTags("knowledge")

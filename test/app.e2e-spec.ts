@@ -13,6 +13,8 @@ import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import request from "supertest";
 import { DataSource } from "typeorm";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { hashApiKey } from "../src/gateway/auth.guard.js";
 import { FakeProvider } from "../src/gateway/providers/fake.provider.js";
 
@@ -21,6 +23,7 @@ const otherKey = `ak_${"b".repeat(43)}`;
 const limitedKey = `ak_${"c".repeat(43)}`;
 const searchKey = `ak_${"e".repeat(43)}`;
 const askKey = `ak_${"f".repeat(43)}`;
+const mcpKey = `ak_${"g".repeat(43)}`;
 
 describe("Application (e2e)", () => {
   let postgres: StartedPostgreSqlContainer | undefined;
@@ -99,6 +102,10 @@ describe("Application (e2e)", () => {
         hashApiKey(limitedKey),
       ],
     );
+    await db.query("INSERT INTO teams (name, api_key_hash) VALUES ($1, $2)", [
+      "mcp",
+      hashApiKey(mcpKey),
+    ]);
     await db.query(
       "INSERT INTO teams (name, api_key_hash) VALUES ($1, $2), ($3, $4)",
       [
@@ -444,5 +451,56 @@ describe("Application (e2e)", () => {
       }),
     ]);
     expect(answer.body.answer).not.toContain("secret HR chunk");
+  });
+
+  it("uses configured MCP groups for the real permission-filtered knowledge service", async () => {
+    const search = async (groups: string) => {
+      const client = new Client({ name: "e2e-client", version: "1.0.0" });
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: ["dist/mcp/main.js"],
+        env: {
+          MCP_API_KEY: mcpKey,
+          MCP_USER_GROUPS: groups,
+          MCP_KNOWLEDGE_URL: baseUrl,
+          MCP_TIMEOUT_MS: "10000",
+        },
+        stderr: "pipe",
+      });
+      try {
+        await client.connect(transport);
+        const result = await client.callTool({
+          name: "search_knowledge",
+          arguments: {
+            query: "sensitive hr payroll and private compensation",
+            topK: 1,
+          },
+        });
+        expect(result.isError).not.toBe(true);
+        if (
+          !Array.isArray(result.content) ||
+          result.content[0]?.type !== "text" ||
+          typeof result.content[0].text !== "string"
+        ) {
+          throw new Error("Missing MCP search content");
+        }
+        return JSON.parse(result.content[0].text) as {
+          document_path: string;
+          content: string;
+        }[];
+      } finally {
+        await client.close();
+      }
+    };
+    const engineering = await search("engtest");
+    expect(engineering).toEqual([
+      expect.objectContaining({ document_path: "test/engineering.md" }),
+    ]);
+    expect(JSON.stringify(engineering)).not.toContain("secret HR chunk");
+    const hr = await search("engtest,hr");
+    expect(hr).toEqual([
+      expect.objectContaining({ document_path: "test/hr.md" }),
+    ]);
+    expect(await search("")).toEqual([]);
   });
 });

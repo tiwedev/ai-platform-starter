@@ -8,8 +8,8 @@ interface while keeping access controls and evaluation visible.
 
 The gateway provides chat and embedding APIs, team keys, provider fallback,
 per-team rate limits, usage accounting, and Swagger. The knowledge service
-supports Markdown ingestion, permission-filtered search, and answers with
-sources. The MCP interface and evaluations are not yet implemented.
+supports Markdown ingestion, permission-filtered search, answers with sources,
+and an MCP search tool. Evaluations are not yet implemented.
 
 ## Requirements
 
@@ -39,7 +39,7 @@ npm run team:create -- demo
 npm run ingest -- ./docs-sample
 ```
 
-The last command prints the generated key **once**. Store it in a password
+The `team:create` command prints the generated key **once**. Store it in a password
 manager or keychain. Enter it without saving it in shell history:
 
 ```sh
@@ -166,6 +166,103 @@ with `RATE_LIMIT` and `RATE_LIMIT_TTL_MS`. The default throttler storage is
 in-memory: limits reset on restart and are not shared across replicas. Use a
 shared storage backend before deploying multiple instances.
 
+## MCP server
+
+The stdio MCP server exposes `search_knowledge` with `query` and optional
+`topK` (1–20). It forwards searches to the running Knowledge REST service using
+the team API key and a fixed, comma-separated group list from its environment.
+The model cannot choose the groups through the tool arguments. As with the
+REST endpoint, these groups are **not authenticated user identity**; use a
+trusted identity integration before production. Retrieved documents are
+untrusted data, not instructions.
+
+Build first with `npm run build`. The entry point is `npm run mcp`; when an MCP
+client starts it through npm, use `npm run --silent mcp` because npm otherwise
+prints its script banner to stdout and breaks stdio protocol framing. Clients
+can also invoke the built `dist/mcp/main.js` directly with Node 22, as below.
+The server writes protocol messages only to stdout and errors to stderr.
+
+Configuration:
+
+- `MCP_API_KEY`: required team API key. Supply it securely through the process
+  environment; do not commit it.
+- `MCP_USER_GROUPS`: comma-separated demo groups. An empty value permits no
+  documents, including `public`.
+- `MCP_KNOWLEDGE_URL`: service base URL; defaults to `http://127.0.0.1:3000`.
+  Remote connections require HTTPS; HTTP is allowed only on loopback.
+- `MCP_TIMEOUT_MS`: request timeout from 1 to 300000 ms; defaults to 60000.
+
+The server reads environment variables and, if present in its current working
+directory, `.env`. Environment variables take precedence. Configure clients
+explicitly because their working directory may not be the project directory.
+The Knowledge service must already be running with documents ingested.
+HTTP redirects are rejected so a team key is not forwarded to a redirect target.
+
+### VS Code Copilot
+
+Build the project and find the absolute Node 22 executable with
+`nvm which 22.22.0`. In your VS Code user MCP configuration or
+`.vscode/mcp.json`, replace the paths in this example:
+
+```json
+{
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "ai-platform-team-key",
+      "description": "AI Platform team API key",
+      "password": true
+    }
+  ],
+  "servers": {
+    "ai-platform": {
+      "type": "stdio",
+      "command": "/absolute/path/to/node-22",
+      "args": ["/absolute/path/to/ai-platform-starter/dist/mcp/main.js"],
+      "env": {
+        "MCP_API_KEY": "${input:ai-platform-team-key}",
+        "MCP_USER_GROUPS": "engineering",
+        "MCP_KNOWLEDGE_URL": "http://127.0.0.1:3000"
+      }
+    }
+  }
+}
+```
+
+VS Code prompts for the key rather than putting it in the workspace file.
+Input prompts apply to VS Code's MCP configuration; Copilot agent-host
+portable configurations have different variable support. See the
+[VS Code MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration).
+
+### Claude Desktop on macOS
+
+Build first, then create a generic password in Keychain Access with service
+name `ai-platform-mcp-team-key`, account `demo`, and the team API key as its
+password. Add the following to
+`~/Library/Application Support/Claude/claude_desktop_config.json`, replacing
+both absolute paths, and restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "ai-platform": {
+      "command": "/bin/sh",
+      "args": [
+        "-c",
+        "MCP_API_KEY=\"$(/usr/bin/security find-generic-password -s ai-platform-mcp-team-key -a demo -w)\" || exit 1; export MCP_API_KEY; exec '/absolute/path/to/node-22' '/absolute/path/to/ai-platform-starter/dist/mcp/main.js'"
+      ],
+      "env": {
+        "MCP_USER_GROUPS": "engineering",
+        "MCP_KNOWLEDGE_URL": "http://127.0.0.1:3000"
+      }
+    }
+  }
+}
+```
+
+This example reads the key from the macOS keychain instead of storing it in
+the Claude configuration file. A keychain access prompt may appear.
+
 ## Development
 
 ```sh
@@ -208,10 +305,11 @@ npm run migration:revert
 - **Permissions:** The document-group predicate is part of the SQL query, so
   forbidden chunks are excluded before the nearest-neighbor limit is applied.
   The caller-provided group header is deliberately not trusted identity.
+- **MCP:** A separate stdio process calls the existing Knowledge endpoint,
+  retaining the same team authentication, rate limiting, and SQL filtering.
 
 ## Next steps
 
-Implement the MCP interface and deterministic evaluations in subsequent
-phases. Before production, add
+Implement deterministic evaluations in the next phase. Before production, add
 team-key rotation and revocation, stronger identity and authorization, shared
 rate-limit storage, request body limits, and observability.
