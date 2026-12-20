@@ -3,6 +3,9 @@ import { spawn } from "node:child_process";
 import { execFile } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
@@ -11,10 +14,13 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import request from "supertest";
 import { DataSource } from "typeorm";
 import { hashApiKey } from "../src/gateway/auth.guard.js";
+import { FakeProvider } from "../src/gateway/providers/fake.provider.js";
 
 const key = `ak_${"a".repeat(43)}`;
 const otherKey = `ak_${"b".repeat(43)}`;
 const limitedKey = `ak_${"c".repeat(43)}`;
+const searchKey = `ak_${"e".repeat(43)}`;
+const askKey = `ak_${"f".repeat(43)}`;
 
 describe("Application (e2e)", () => {
   let postgres: StartedPostgreSqlContainer | undefined;
@@ -52,6 +58,8 @@ describe("Application (e2e)", () => {
         PROVIDER_PRICES: '{"fake":{"fake-model":{"input":1,"output":2}}}',
         RATE_LIMIT: "3",
         RATE_LIMIT_TTL_MS: "60000",
+        KNOWLEDGE_EMBEDDING_MODEL: "fake-model",
+        KNOWLEDGE_CHAT_MODEL: "fake-model",
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -89,6 +97,15 @@ describe("Application (e2e)", () => {
         hashApiKey(otherKey),
         "limited",
         hashApiKey(limitedKey),
+      ],
+    );
+    await db.query(
+      "INSERT INTO teams (name, api_key_hash) VALUES ($1, $2), ($3, $4)",
+      [
+        "knowledge-search",
+        hashApiKey(searchKey),
+        "knowledge-ask",
+        hashApiKey(askKey),
       ],
     );
   });
@@ -228,8 +245,204 @@ describe("Application (e2e)", () => {
       .set("x-api-key", limitedKey)
       .expect(200);
     await request(baseUrl)
-      .get("/v1/usage")
+      .post("/v1/knowledge/search")
       .set("x-api-key", limitedKey)
+      .set("x-user-groups", "public")
+      .send({ query: "hello" })
       .expect(429);
+  });
+
+  it("ingests fictional Markdown through the gateway and can reingest it", async () => {
+    if (!postgres || !db) throw new Error("Database did not start");
+    const env = {
+      ...process.env,
+      NODE_ENV: "test",
+      DB_HOST: postgres.getHost(),
+      DB_PORT: String(postgres.getPort()),
+      DB_USER: postgres.getUsername(),
+      DB_PASSWORD: postgres.getPassword(),
+      DB_NAME: postgres.getDatabase(),
+      PROVIDER_ORDER: "fake",
+      PROVIDER_PRICES: '{"fake":{"fake-model":{"input":1,"output":2}}}',
+      KNOWLEDGE_EMBEDDING_MODEL: "fake-model",
+      KNOWLEDGE_INGEST_TEAM: "knowledge-search",
+    };
+    const execute = () =>
+      promisify(execFile)(
+        process.execPath,
+        ["dist/knowledge/ingest.js", "./docs-sample"],
+        { env },
+      );
+    await execute();
+    const rows: { documents: string; chunks: string }[] = await db.query(
+      "SELECT (SELECT count(*) FROM documents) AS documents, (SELECT count(*) FROM chunks) AS chunks",
+    );
+    expect(rows[0]?.documents).toBe("12");
+    expect(Number(rows[0]?.chunks)).toBeGreaterThanOrEqual(12);
+    await execute();
+    const repeated: { documents: string; chunks: string }[] = await db.query(
+      "SELECT (SELECT count(*) FROM documents) AS documents, (SELECT count(*) FROM chunks) AS chunks",
+    );
+    expect(repeated).toEqual(rows);
+  });
+
+  it("replaces permissions on reingestion and preserves data on invalid input", async () => {
+    if (!postgres || !db) throw new Error("Database did not start");
+    const dir = await mkdtemp(path.join(tmpdir(), "knowledge-ingest-"));
+    const filename = path.join(dir, "policy.md");
+    const env = {
+      ...process.env,
+      NODE_ENV: "test",
+      DB_HOST: postgres.getHost(),
+      DB_PORT: String(postgres.getPort()),
+      DB_USER: postgres.getUsername(),
+      DB_PASSWORD: postgres.getPassword(),
+      DB_NAME: postgres.getDatabase(),
+      PROVIDER_ORDER: "fake",
+      PROVIDER_PRICES: '{"fake":{"fake-model":{"input":1,"output":2}}}',
+      KNOWLEDGE_EMBEDDING_MODEL: "fake-model",
+      KNOWLEDGE_INGEST_TEAM: "knowledge-search",
+    };
+    const ingest = () =>
+      promisify(execFile)(process.execPath, ["dist/knowledge/ingest.js", dir], {
+        env,
+      });
+    try {
+      await writeFile(
+        filename,
+        "---\nallowed_groups: [public]\n---\n# Policy\nOriginal",
+      );
+      await ingest();
+      await writeFile(
+        filename,
+        "---\nallowed_groups: [hr]\n---\n# Policy\nRevised",
+      );
+      await ingest();
+      const readDocument = () =>
+        db!.query(
+          `SELECT d.allowed_groups, c.content FROM documents d JOIN chunks c ON c.document_id = d.id
+         WHERE d.path = 'policy.md' ORDER BY c.position`,
+        ) as Promise<{ allowed_groups: string[]; content: string }[]>;
+      const saved = await readDocument();
+      expect(saved).toEqual([
+        { allowed_groups: ["hr"], content: "# Policy\nRevised" },
+      ]);
+      await writeFile(
+        filename,
+        "---\nallowed_groups: []\n---\n# Policy\nInvalid",
+      );
+      await expect(ingest()).rejects.toThrow();
+      expect(await readDocument()).toEqual(saved);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("filters forbidden HR chunks in SQL before similarity ranking", async () => {
+    if (!db) throw new Error("Database did not start");
+    const question = "sensitive hr payroll and private compensation";
+    const embedding = (
+      await new FakeProvider().embeddings({
+        model: "fake-model",
+        input: [question],
+      })
+    ).embeddings[0];
+    if (!embedding) throw new Error("Missing test embedding");
+    const documents: { id: string; path: string }[] = await db.query(
+      `INSERT INTO documents (path, title, allowed_groups)
+       VALUES ('test/hr.md', 'Private HR', ARRAY['hr']), ('test/engineering.md', 'Engineering', ARRAY['engtest']),
+              ('test/other-provider.md', 'Other provider', ARRAY['engtest']),
+              ('test/other-model.md', 'Other model', ARRAY['engtest']),
+              ('test/other-dimension.md', 'Other dimension', ARRAY['engtest'])
+       RETURNING id, path`,
+    );
+    const hr = documents.find((doc) => doc.path === "test/hr.md");
+    const engineering = documents.find(
+      (doc) => doc.path === "test/engineering.md",
+    );
+    const otherProvider = documents.find(
+      (doc) => doc.path === "test/other-provider.md",
+    );
+    const otherModel = documents.find(
+      (doc) => doc.path === "test/other-model.md",
+    );
+    const otherDimension = documents.find(
+      (doc) => doc.path === "test/other-dimension.md",
+    );
+    if (!hr || !engineering || !otherProvider || !otherModel || !otherDimension)
+      throw new Error("Missing test documents");
+    await db.query(
+      `INSERT INTO chunks (document_id, content, embedding, embedding_provider, embedding_model, position)
+       VALUES ($1, 'secret HR chunk', $2::vector, 'fake', 'fake-model', 0),
+              ($3, 'permitted engineering chunk', '[1,0,0,0,0,0,0,0]'::vector, 'fake', 'fake-model', 0),
+              ($4, 'different provider', $2::vector, 'ollama', 'fake-model', 0),
+              ($5, 'different model', $2::vector, 'fake', 'another-model', 0),
+              ($6, 'different dimension', '[1,2,3]'::vector, 'fake', 'fake-model', 0)`,
+      [
+        hr.id,
+        `[${embedding.join(",")}]`,
+        engineering.id,
+        otherProvider.id,
+        otherModel.id,
+        otherDimension.id,
+      ],
+    );
+    const noHr = await request(baseUrl)
+      .post("/v1/knowledge/search")
+      .set("x-api-key", searchKey)
+      .set("x-user-groups", "engtest")
+      .send({ query: question, topK: 1 })
+      .expect(200);
+    expect(noHr.body).toHaveLength(1);
+    expect(noHr.body[0]).toMatchObject({
+      document_path: "test/engineering.md",
+    });
+    expect(JSON.stringify(noHr.body)).not.toContain("secret HR chunk");
+    const hrAllowed = await request(baseUrl)
+      .post("/v1/knowledge/search")
+      .set("x-api-key", searchKey)
+      .set("x-user-groups", "engtest,hr")
+      .send({ query: question, topK: 1 })
+      .expect(200);
+    expect(hrAllowed.body[0]).toMatchObject({ document_path: "test/hr.md" });
+    await request(baseUrl)
+      .post("/v1/knowledge/search")
+      .set("x-api-key", searchKey)
+      .set("x-user-groups", "engtest,")
+      .send({ query: question })
+      .expect(400);
+  });
+
+  it("answers only with permitted sources and refuses when no group is supplied", async () => {
+    await request(baseUrl)
+      .post("/v1/knowledge/search")
+      .send({ query: "What is the policy?" })
+      .expect(401);
+    const empty = await request(baseUrl)
+      .post("/v1/knowledge/ask")
+      .set("x-api-key", askKey)
+      .send({ query: "What is the policy?" })
+      .expect(200);
+    expect(empty.body).toEqual({ answer: "no information", sources: [] });
+    const noMatches = await request(baseUrl)
+      .post("/v1/knowledge/ask")
+      .set("x-api-key", askKey)
+      .set("x-user-groups", "not-a-group")
+      .send({ query: "What is the policy?" })
+      .expect(200);
+    expect(noMatches.body).toEqual({ answer: "no information", sources: [] });
+    const answer = await request(baseUrl)
+      .post("/v1/knowledge/ask")
+      .set("x-api-key", askKey)
+      .set("x-user-groups", "engtest")
+      .send({ query: "sensitive hr payroll and private compensation", topK: 1 })
+      .expect(200);
+    expect(answer.body.sources).toEqual([
+      expect.objectContaining({
+        documentPath: "test/engineering.md",
+        chunkId: expect.any(String),
+      }),
+    ]);
+    expect(answer.body.answer).not.toContain("secret HR chunk");
   });
 });

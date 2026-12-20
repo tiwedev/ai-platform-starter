@@ -57,4 +57,14 @@ describe("validateConfig", () => {
       validateConfig({ ...env, PROVIDER_PRICES: "not-json" }),
     ).toThrow("PROVIDER_PRICES");
   });
+
+  it("rejects chunk overlap at or above the chunk size", () => {
+    expect(() =>
+      validateConfig({
+        ...env,
+        KNOWLEDGE_CHUNK_SIZE: "100",
+        KNOWLEDGE_CHUNK_OVERLAP: "100",
+      }),
+    ).toThrow("KNOWLEDGE_CHUNK_OVERLAP");
+  });
 });
