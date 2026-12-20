@@ -7,8 +7,9 @@ interface while keeping access controls and evaluation visible.
 ## Status
 
 The gateway provides chat and embedding APIs, team keys, provider fallback,
-per-team rate limits, usage accounting, and Swagger. The knowledge service,
-MCP interface, and evaluations are not yet implemented.
+per-team rate limits, usage accounting, and Swagger. The knowledge service
+supports Markdown ingestion, permission-filtered search, and answers with
+sources. The MCP interface and evaluations are not yet implemented.
 
 ## Requirements
 
@@ -27,8 +28,15 @@ For a deterministic local demo without external models or API keys:
 ```sh
 cp .env.example .env
 npm ci
-PROVIDER_ORDER=fake docker compose up --build -d
+```
+
+In `.env`, set `PROVIDER_ORDER=fake`, `KNOWLEDGE_EMBEDDING_MODEL=fake-model`,
+and `KNOWLEDGE_CHAT_MODEL=fake-model`. Then run:
+
+```sh
+docker compose up --build -d
 npm run team:create -- demo
+npm run ingest -- ./docs-sample
 ```
 
 The last command prints the generated key **once**. Store it in a password
@@ -44,6 +52,14 @@ curl -s http://localhost:3000/v1/embeddings \
   -H "x-api-key: $TEAM_API_KEY" -H "content-type: application/json" \
   -d '{"model":"fake-model","input":["Hello"]}'
 curl -s http://localhost:3000/v1/usage -H "x-api-key: $TEAM_API_KEY"
+curl -s http://localhost:3000/v1/knowledge/search \
+  -H "x-api-key: $TEAM_API_KEY" -H "x-user-groups: engineering" \
+  -H "content-type: application/json" \
+  -d '{"query":"How are code changes reviewed?","topK":3}'
+curl -s http://localhost:3000/v1/knowledge/ask \
+  -H "x-api-key: $TEAM_API_KEY" -H "x-user-groups: engineering" \
+  -H "content-type: application/json" \
+  -d '{"query":"How are code changes reviewed?","topK":3}'
 ```
 
 OpenAPI/Swagger is available at [http://localhost:3000/docs](http://localhost:3000/docs).
@@ -54,7 +70,8 @@ response is `{"status":"ok"}`; a database failure returns HTTP 503. Compose
 uses local-only example credentials and binds published ports to localhost.
 They are not suitable for a production deployment.
 
-For local development outside the app container (with Ollama already running):
+For local development outside the app container (with the configured provider
+available):
 
 ```sh
 docker compose up -d db
@@ -96,6 +113,46 @@ use those model names. Compose reaches the host through
 `OLLAMA_BASE_URL`. For OpenAI, add its actual model prices to
 `PROVIDER_PRICES` and set `OPENAI_API_KEY` in the ignored `.env` file.
 Use HTTPS for remote provider endpoints.
+
+## Knowledge service
+
+The sample corpus contains fictional Markdown documents with YAML frontmatter,
+including a required nonempty `allowed_groups` list. Paths are relative to the
+ingestion directory; this starter uses one shared corpus, not separate team
+corpora. Ingestion uses `KNOWLEDGE_INGEST_TEAM` to charge embedding usage to
+an existing team. Set it in `.env` to the team created above, then run
+`npm run ingest -- ./docs-sample`.
+
+The service splits on Markdown headings outside fenced code blocks; oversized
+sections use fixed-size character windows. `KNOWLEDGE_CHUNK_SIZE` and
+`KNOWLEDGE_CHUNK_OVERLAP` configure the window and overlap in characters.
+Ingestion obtains embeddings from the gateway and atomically replaces each
+ingested document's chunks and access groups. Re-running is safe; files removed
+from the source directory are **not** automatically deleted from the database.
+If ingestion fails, previously ingested data and permissions remain in effect.
+
+Search filters `allowed_groups && user_groups` in PostgreSQL before ranking by
+cosine similarity. Supply groups as a comma-separated `x-user-groups` header;
+missing groups return no results, including for `public` documents. **This
+header is a demo simplification, not authentication:** callers can claim any
+group, so a trusted identity provider must replace it before real deployment.
+The API key identifies the calling team, not a user or their groups. Both
+knowledge endpoints share the team rate limit with the gateway endpoints.
+
+`KNOWLEDGE_EMBEDDING_MODEL` and `KNOWLEDGE_CHAT_MODEL` select the gateway
+models. Prices must be configured for both models on every enabled fallback
+provider. Stored vectors are matched only against embeddings from the same
+provider, model, and dimensions; reingest after changing any of these. If
+fallback selects a different embedding provider, previously indexed chunks
+from another provider are not searched. Each ingestion charges the configured
+team; query and answer usage is charged to the requesting team.
+
+The ask endpoint returns the generated answer and retrieved document paths and
+chunk IDs. If no permitted chunks match, it returns `no information` without a
+chat call. There is no relevance threshold: if any permitted vectors exist,
+the nearest ones are returned even when the query is unrelated. Generated
+answers may still be inaccurate; sources should be checked. The fake provider
+is useful for plumbing tests only, not meaningful semantic retrieval.
 
 Team keys are generated with 32 random bytes; only a SHA-256 digest is stored.
 Create a separate key per team with `npm run team:create -- <name>`. Usage
@@ -148,10 +205,13 @@ npm run migration:revert
   prices and client errors fail explicitly instead of causing unpriced calls.
 - **Usage:** Every attempted provider is persisted. Failed attempts retain
   unknown usage rather than pretending that a timeout had no cost.
+- **Permissions:** The document-group predicate is part of the SQL query, so
+  forbidden chunks are excluded before the nearest-neighbor limit is applied.
+  The caller-provided group header is deliberately not trusted identity.
 
 ## Next steps
 
-Implement the permission-aware knowledge service, MCP interface, and
-deterministic evaluations in the subsequent phases. Before production, add
+Implement the MCP interface and deterministic evaluations in subsequent
+phases. Before production, add
 team-key rotation and revocation, stronger identity and authorization, shared
 rate-limit storage, request body limits, and observability.
