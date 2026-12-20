@@ -1,7 +1,7 @@
 # AI Platform Starter
 
 A compact, production-oriented starting point for an internal AI platform. The
-planned gateway and knowledge service will help teams use AI through a shared
+planned mini AI gateway and knowledge service will help teams use AI through a shared
 interface while keeping access controls and evaluation visible.
 
 ## Status
