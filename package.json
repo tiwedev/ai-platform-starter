@@ -1,0 +1,55 @@
+{
+  "name": "ai-platform-starter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A compact internal AI platform starter",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.22.0 <23"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "start:dev": "node --watch --loader ts-node/esm src/main.ts",
+    "migration:run": "typeorm-ts-node-esm migration:run -d src/database/data-source.ts",
+    "migration:revert": "typeorm-ts-node-esm migration:revert -d src/database/data-source.ts",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config jest.config.cjs --runInBand",
+    "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config jest-e2e.config.cjs --runInBand"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.7.3",
+    "@nestjs/config": "^12.1.1",
+    "@nestjs/core": "^12.7.3",
+    "@nestjs/platform-express": "^12.7.3",
+    "@nestjs/typeorm": "^12.0.3",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
+    "dotenv": "^18.0.10",
+    "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "typeorm": "^1.1.4"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@nestjs/testing": "^12.7.3",
+    "@testcontainers/postgresql": "^12.2.3",
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.20.8",
+    "@types/supertest": "^7.2.1",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "jest": "^29.7.0",
+    "prettier": "^3.10.3",
+    "supertest": "^7.3.2",
+    "testcontainers": "^12.2.3",
+    "ts-jest": "^29.4.15",
+    "ts-node": "^10.9.2",
+    "typescript": "~6.0.0",
+    "typescript-eslint": "^8.76.0"
+  }
+}
